@@ -1,0 +1,26 @@
+# Virtual environments
+.venv/
+benchmark/.venv/
+venv/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Generated binary BM25S index (rebuilt locally via `python benchmark/setup_dataset.py`)
+benchmark/data/bm25_index/
+
+# Environment secrets (if added later)
+.env
+.env.local

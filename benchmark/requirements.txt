@@ -1,0 +1,4 @@
+bm25s>=0.2.0
+datasets>=2.19.0
+openai>=1.40.0
+requests>=2.31.0

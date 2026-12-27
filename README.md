@@ -1,0 +1,73 @@
+# SAS vs. MAS Controlled Replication
+
+A local, \$0-budget controlled replication and learning study of:
+
+> **What Do Additional Agents Buy? A Controlled Comparison of Single- & Multi-Agent Systems**  
+> Max Ruiz Luyten, Rahul Duggal, Tomas Pfister, Mihaela van der Schaar, and Jinsung Yoon (University of Cambridge & Google Cloud AI Research, Dec 2026 — `arXiv:2612.28759v1`)
+
+This repository implements a rigorous, budget-matched testbed on a local **Multi-Hop Document Search** benchmark (**HotpotQA + BM25S**, running locally on **Ollama** `qwen2.5:7b`) to compare **optimized Single-Agent Systems (SAS)** against **Multi-Agent Systems (MAS)** under identical per-task budgets, tools, and disjoint splits.
+
+---
+
+## Repository Structure
+
+```text
+├── agents/                     # SAS (and upcoming MAS) agent implementations
+│   ├── s0_baseline.py          # S0: Plain baseline single-context agent
+│   ├── sas_v1_guardrails.py    # Task B2: Deterministic harness guardrails
+│   ├── sas_v2_verify.py        # Task B3: In-context multi-hop verification + confidence
+│   ├── sas_v3_continuation.py  # Task B4: Multi-round continuation / audit loop (2x/4x)
+│   └── sas_v4_final.py         # Tasks B5–B6: Evidence notebook + in-place compaction
+├── benchmark/                  # Offline HotpotQA slice, BM25S search tools, & grader
+│   ├── setup_dataset.py        # Streams HotpotQA, builds corpus + disjoint splits + BM25S index
+│   ├── tools.py                # Shared tools: search_corpus & read_document
+│   ├── grader.py               # Programmatic normalized Exact Match (EM) & Token F1
+│   ├── verify_setup.py         # End-to-end benchmark & Ollama verification
+│   └── data/                   # corpus.jsonl (591 docs) + train(15) / val(15) / test(30)
+├── harness/                    # Shared execution referee & telemetry logger
+│   ├── config.py               # Shared 1x / 2x / 4x budget tiers & shadow pricing
+│   ├── budget.py               # Shared per-task model-call, tool-call, timeout, & cost limits
+│   ├── clients.py              # OpenAI-compatible Ollama client wrapper
+│   ├── runner.py               # TaskSession enforcing shared limits across all contexts
+│   └── telemetry.py            # Logs tokens, KV-cache hit rate, latency, & num_contexts
+├── scripts/                    # Evaluation, inspection, & summary CLIs
+│   ├── run_eval.py             # Run any agent on train/val/test at 1x/2x/4x
+│   ├── inspect_failures.py     # Inspect failure traces on train
+│   ├── summarize_logs.py       # Aggregate JSONL experiment logs
+│   └── check_ollama.py         # Verify local Ollama server & model availability
+├── tests/                      # Unit tests for harness & all agent variants
+├── logs/                       # Per-run JSONL evaluation logs & traces
+└── run.ps1                     # PowerShell helper for tests & evaluations
+```
+
+---
+
+## Quick Start
+
+1. **Install dependencies & start Ollama:**
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\pip install -r requirements.txt
+   ollama pull qwen2.5:7b
+   ```
+2. **Build the local BM25S search index (one-time):**
+   ```powershell
+   .\.venv\Scripts\python benchmark\setup_dataset.py
+   ```
+3. **Run unit tests:**
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\run.ps1 test
+   ```
+4. **Evaluate an agent:**
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\run.ps1 eval -Agent sas_b3 -Split val -Budget 1x -SaveTraces
+   ```
+
+---
+
+## Roadmap & Progress
+
+- [x] **Track A — Shared Foundation & Evaluation Harness:** Disjoint HotpotQA splits (`15 train / 15 val / 30 test`), BM25S tools, shared budget referee, telemetry (`SAS(1)` vs `MAS(2+)` classification), programmatic grader, and $S_0$ baseline.
+- [x] **Track B — Optimizing Single-Agent Systems (SAS):** Failure trace analysis → Guardrails (`sas_b2`) → In-context constraint verification (`sas_b3`: `13.3% → 40.0%` EM on `train`, `13.3% → 33.3%` EM on unseen `val`) → Continuation loop (`sas_b4`) → Evidence notebook & compaction (`sas_v4_final`).
+- [ ] **Track C — Multi-Agent Systems (MAS):** Independent-Attempts MAS + Evidence Selector, Coordinator–Worker MAS, and mechanical Single-Context Conversion.
+- [ ] **Track D — Controlled Final Evaluation:** Frozen head-to-head comparison on the 30 locked `test` tasks with paired differences, latency, and token/cache efficiency analysis.
