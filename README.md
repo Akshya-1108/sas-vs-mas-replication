@@ -65,9 +65,22 @@ This repository implements a rigorous, budget-matched testbed on a local **Multi
 
 ---
 
+## Track B Results on Unseen `val` (15 tasks, Ollama `qwen2.5:7b`)
+
+| System | Budget | EM (%) | Mean F1 | Calls / Tools | Cache Hit | Shadow Cost | p50 / p90 Latency | Contexts |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **$S_0$ Baseline** | `1x` | `13.3%` | `0.315` | `3.7` / `2.7` | `74.1%` | `$0.000368` | `9.1s` / `14.3s` | `SAS(1)` |
+| **`sas_b3` (Verify)** | `1x` | `33.3%` | `0.488` | `7.5` / `4.5` | `70.6%` | `$0.001810` | `25.2s` / `79.6s` | `SAS(1)` |
+| **`sas_b4` (Cont.)** | `1x` | `26.7%` | `0.499` | `8.9` / `4.3` | `67.9%` | `$0.002163` | `18.5s` / `96.2s` | `SAS(1)` |
+| **`sas_b4` (Cont.)** | `2x` | `26.7%` | `0.511` | `8.5` / `4.3` | `73.1%` | `$0.001779` | `23.5s` / `67.9s` | `SAS(1)` |
+| **`sas_final` (B5+B6)** | `1x` | **`40.0%`** | **`0.511`** | `7.2` / `3.7` | `76.4%` | `$0.001245` | `15.4s` / `31.4s` | `SAS(1)` |
+| **`sas_final` (B5+B6)** | `2x` | **`40.0%`** | **`0.511`** | `6.7` / `2.9` | **`84.8%`** | **`$0.000871`** | **`14.6s` / `22.9s`** | `SAS(1)` |
+
+---
+
 ## Roadmap & Progress
 
 - [x] **Track A — Shared Foundation & Evaluation Harness:** Disjoint HotpotQA splits (`15 train / 15 val / 30 test`), BM25S tools, shared budget referee, telemetry (`SAS(1)` vs `MAS(2+)` classification), programmatic grader, and $S_0$ baseline.
-- [x] **Track B — Optimizing Single-Agent Systems (SAS):** Failure trace analysis → Guardrails (`sas_b2`) → In-context constraint verification (`sas_b3`: `13.3% → 40.0%` EM on `train`, `13.3% → 33.3%` EM on unseen `val`) → Continuation loop (`sas_b4`) → Evidence notebook & compaction (`sas_v4_final`).
+- [x] **Track B — Optimizing Single-Agent Systems (SAS):** Failure trace analysis → Guardrails (`sas_b2`) → In-context constraint verification (`sas_b3`) → Continuation loop (`sas_b4`) → Evidence notebook & compaction (`sas_final`: **3× EM** on unseen `val` at `84.8%` KV-cache hit rate).
 - [ ] **Track C — Multi-Agent Systems (MAS):** Independent-Attempts MAS + Evidence Selector, Coordinator–Worker MAS, and mechanical Single-Context Conversion.
 - [ ] **Track D — Controlled Final Evaluation:** Frozen head-to-head comparison on the 30 locked `test` tasks with paired differences, latency, and token/cache efficiency analysis.
