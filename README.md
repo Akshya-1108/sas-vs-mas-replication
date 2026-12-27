@@ -18,7 +18,8 @@ This repository implements a rigorous, budget-matched testbed on a local **Multi
 │   ├── sas_v2_verify.py        # Task B3: In-context multi-hop verification + confidence
 │   ├── sas_v3_continuation.py  # Task B4: Multi-round continuation / audit loop (2x/4x)
 │   ├── sas_v4_final.py         # Tasks B5–B6: Evidence notebook + in-place compaction
-│   └── mas_attempts.py         # Task C2: Independent-Attempts MAS + Evidence Selector
+│   ├── mas_attempts.py         # Task C2: Independent-Attempts MAS + Evidence Selector
+│   └── mas_coordinator.py      # Task C3: Communicating Coordinator–Worker MAS (Round 1 + Round 2)
 ├── benchmark/                  # Offline HotpotQA slice, BM25S search tools, & grader
 │   ├── setup_dataset.py        # Streams HotpotQA, builds corpus + disjoint splits + BM25S index
 │   ├── tools.py                # Shared tools: search_corpus & read_document
@@ -75,8 +76,9 @@ This repository implements a rigorous, budget-matched testbed on a local **Multi
 | **`sas_b4` (Cont.)** | `1x` | `26.7%` | `0.499` | `8.9` / `4.3` | `67.9%` | `$0.002163` | `18.5s` / `96.2s` | `SAS(1)` |
 | **`sas_b4` (Cont.)** | `2x` | `26.7%` | `0.511` | `8.5` / `4.3` | `73.1%` | `$0.001779` | `23.5s` / `67.9s` | `SAS(1)` |
 | **`sas_final` (B5+B6)** | `1x` | **`40.0%`** | `0.511` | `7.2` / `3.7` | `76.4%` | `$0.001245` | `15.4s` / `31.4s` | `SAS(1)` |
-| **`sas_final` (B5+B6)** | `2x` | **`40.0%`** | `0.511` | **`6.7` / `2.9`** | **`84.8%`** | **`$0.000871`** | **`14.6s` / `22.9s`** | `SAS(1)` |
-| **`mas_attempts` (C2)** | `2x` | **`40.0%`** | **`0.533`** | `10.9` / `6.3` | `76.5%` | `$0.001625` | `20.9s` / `38.9s` | `MAS(2.2)` |
+| **`sas_final` (B5+B6)** | `2x` | `40.0%` | `0.511` | **`6.7` / `2.9`** | **`84.8%`** | **`$0.000871`** | **`14.6s` / `22.9s`** | `SAS(1)` |
+| **`mas_attempts` (C2)** | `2x` | `40.0%` | `0.533` | `10.9` / `6.3` | `76.5%` | `$0.001625` | `20.9s` / `38.9s` | `MAS(2.2)` |
+| **`mas_coord` (C3)** | `2x` | **`46.7%`** | **`0.644`** | `13.8` / `7.7` | `75.5%` | `$0.001855` | `41.8s` / `64.1s` | `MAS(3.6)` |
 
 ---
 

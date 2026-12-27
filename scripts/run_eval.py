@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from agents.mas_attempts import make_mas_attempts_agent
+from agents.mas_coordinator import make_mas_coord_agent
 from agents.s0_baseline import make_s0_agent
 from agents.sas_v1_guardrails import make_sas_b2_agent
 from agents.sas_v2_verify import make_sas_b3_agent
@@ -58,7 +59,7 @@ def main() -> None:
     parser.add_argument(
         "--agent",
         default="s0",
-        choices=["s0", "sas_b2", "sas_b3", "sas_b4", "sas_final", "mas_attempts"],
+        choices=["s0", "sas_b2", "sas_b3", "sas_b4", "sas_final", "mas_attempts", "mas_coord"],
         help="Agent to evaluate.",
     )
     parser.add_argument("--split", default="val", choices=["train", "val", "test"], help="Dataset split.")
@@ -148,6 +149,14 @@ def main() -> None:
             agent_fn = make_mas_attempts_agent(
                 task["question"],
                 num_attempts=num_attempts,
+                trace_out=trace_arg,
+            )
+        elif args.agent == "mas_coord":
+            num_researchers = 3 if args.budget == "4x" else 2
+            agent_fn = make_mas_coord_agent(
+                task["question"],
+                num_researchers=num_researchers,
+                parallel=True,
                 trace_out=trace_arg,
             )
         else:
