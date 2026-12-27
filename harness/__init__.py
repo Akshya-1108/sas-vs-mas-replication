@@ -5,9 +5,12 @@ from harness.budget import (
     BudgetSnapshot,
     CostLimitError,
     ModelCallLimitError,
+    ScopedBudget,
     SharedBudget,
+    SubagentBudgetCap,
     TimeoutLimitError,
     ToolCallLimitError,
+    allocate_subagent_cap,
 )
 from harness.clients import BaseLLMClient, LLMResponse, MockLLMClient, OllamaClient, ToolCallRequest
 from harness.config import BudgetConfig, ModelConfig
@@ -34,8 +37,10 @@ __all__ = [
     "ModelCallLimitError",
     "ModelConfig",
     "OllamaClient",
+    "ScopedBudget",
     "SharedBudget",
     "SharedExecutionHarness",
+    "SubagentBudgetCap",
     "TaskRunResult",
     "TaskSession",
     "TaskTelemetry",
@@ -43,6 +48,7 @@ __all__ = [
     "TimeoutLimitError",
     "ToolCallLimitError",
     "ToolCallRequest",
+    "allocate_subagent_cap",
     "append_telemetry_jsonl",
     "summarize_telemetry_jsonl",
 ]

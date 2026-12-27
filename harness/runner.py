@@ -14,7 +14,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from harness.budget import BudgetExceededError, BudgetSnapshot, SharedBudget
+from harness.budget import (
+    BudgetExceededError,
+    BudgetSnapshot,
+    ScopedBudget,
+    SharedBudget,
+    SubagentBudgetCap,
+)
 from harness.clients import BaseLLMClient, LLMResponse
 from harness.config import BudgetConfig
 from harness.telemetry import TaskTelemetry, TelemetryTracker, append_telemetry_jsonl
@@ -48,18 +54,49 @@ class TaskSession:
         self,
         *,
         client: BaseLLMClient,
-        budget: SharedBudget,
+        budget: SharedBudget | ScopedBudget,
         telemetry: TelemetryTracker,
         default_tool_executor: ToolExecutor | None = None,
+        pinned_context_id: str | None = None,
     ) -> None:
         self._client = client
         self._budget = budget
         self._telemetry = telemetry
         self._default_tool_executor = default_tool_executor
+        self._pinned_context_id = pinned_context_id
 
     @property
-    def budget(self) -> SharedBudget:
+    def budget(self) -> SharedBudget | ScopedBudget:
         return self._budget
+
+    @property
+    def root_budget(self) -> SharedBudget:
+        """Return the underlying task-wide SharedBudget."""
+        if isinstance(self._budget, ScopedBudget):
+            return self._budget.parent
+        return self._budget
+
+    def spawn_subagent(
+        self,
+        context_id: str,
+        *,
+        cap: SubagentBudgetCap | None = None,
+    ) -> TaskSession:
+        """
+        Create a scoped child `TaskSession` for a MAS subagent.
+
+        All model calls, tool calls, and costs made through the child session
+        deduct from the exact same task-wide `SharedBudget` and log to the same
+        `TelemetryTracker` under `context_id`.
+        """
+        scoped_budget = ScopedBudget(self.root_budget, cap=cap)
+        return TaskSession(
+            client=self._client,
+            budget=scoped_budget,
+            telemetry=self._telemetry,
+            default_tool_executor=self._default_tool_executor,
+            pinned_context_id=context_id,
+        )
 
     def budget_snapshot(self) -> BudgetSnapshot:
         """Return remaining calls, time, and cost for prompt injection or control flow."""
@@ -76,6 +113,7 @@ class TaskSession:
         Execute one LLM call under the shared budget and record telemetry.
         Raises `BudgetExceededError` if any limit is reached.
         """
+        effective_ctx = self._pinned_context_id or context_id
         self._budget.reserve_model_call()
         remaining_s = self._budget.remaining_seconds
         start = time.monotonic()
@@ -88,7 +126,7 @@ class TaskSession:
         except Exception as exc:
             latency = time.monotonic() - start
             self._telemetry.record_model_call(
-                context_id=context_id,
+                context_id=effective_ctx,
                 latency_s=latency,
                 input_tokens=0,
                 output_tokens=0,
@@ -106,7 +144,7 @@ class TaskSession:
             cached_input_tokens=response.cached_input_tokens,
         )
         self._telemetry.record_model_call(
-            context_id=context_id,
+            context_id=effective_ctx,
             latency_s=latency,
             input_tokens=response.input_tokens,
             cached_input_tokens=response.cached_input_tokens,
@@ -135,6 +173,7 @@ class TaskSession:
         if fn is None:
             raise ValueError("No tool executor provided to TaskSession or execute_tool().")
 
+        effective_ctx = self._pinned_context_id or context_id
         self._budget.reserve_tool_call()
         start = time.monotonic()
         try:
@@ -142,7 +181,7 @@ class TaskSession:
         except Exception as exc:
             latency = time.monotonic() - start
             self._telemetry.record_tool_call(
-                context_id=context_id,
+                context_id=effective_ctx,
                 tool_name=tool_name,
                 latency_s=latency,
                 error=f"{type(exc).__name__}: {exc}",
@@ -151,7 +190,7 @@ class TaskSession:
 
         latency = time.monotonic() - start
         self._telemetry.record_tool_call(
-            context_id=context_id,
+            context_id=effective_ctx,
             tool_name=tool_name,
             latency_s=latency,
         )

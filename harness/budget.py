@@ -160,3 +160,178 @@ class SharedBudget:
                 cost_usd_used=round(self._cost_usd_used, 6),
                 cost_usd_remaining=round(max(0.0, self.config.max_cost_usd - self._cost_usd_used), 6),
             )
+
+
+@dataclass(frozen=True)
+class SubagentBudgetCap:
+    """
+    Optional local cap for one MAS subagent context.
+
+    Every call STILL deducts from the parent `SharedBudget`, so the union of
+    all subagents + coordinator can never exceed the task's shared budget.
+    Setting a local cap prevents one subagent from starving sibling subagents
+    or the final coordinator/selector.
+    """
+
+    max_model_calls: int | None = None
+    max_tool_calls: int | None = None
+    timeout_seconds: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.max_model_calls is not None and self.max_model_calls <= 0:
+            raise ValueError("Subagent max_model_calls must be positive")
+        if self.max_tool_calls is not None and self.max_tool_calls < 0:
+            raise ValueError("Subagent max_tool_calls must be non-negative")
+        if self.timeout_seconds is not None and self.timeout_seconds <= 0:
+            raise ValueError("Subagent timeout_seconds must be positive")
+
+
+class ScopedBudget:
+    """
+    Budget view for a single MAS subagent backed by a parent `SharedBudget`.
+
+    Enforces `min(local_cap, parent_shared_budget)` atomically so:
+    - All subagent calls count against the parent task's shared pool.
+    - A subagent stops cleanly when either its local cap OR the shared task
+      budget is exhausted.
+    """
+
+    def __init__(self, parent: SharedBudget, cap: SubagentBudgetCap | None = None) -> None:
+        self.parent = parent
+        self.cap = cap or SubagentBudgetCap()
+        self._lock = threading.RLock()
+        self._start_time = time.monotonic()
+        self._local_model_calls = 0
+        self._local_tool_calls = 0
+
+    @property
+    def config(self) -> BudgetConfig:
+        """Effective BudgetConfig reflecting the tighter of local cap vs parent config."""
+        return BudgetConfig(
+            max_model_calls=(
+                min(self.parent.config.max_model_calls, self.cap.max_model_calls)
+                if self.cap.max_model_calls is not None
+                else self.parent.config.max_model_calls
+            ),
+            max_tool_calls=(
+                min(self.parent.config.max_tool_calls, self.cap.max_tool_calls)
+                if self.cap.max_tool_calls is not None
+                else self.parent.config.max_tool_calls
+            ),
+            timeout_seconds=(
+                min(self.parent.config.timeout_seconds, self.cap.timeout_seconds)
+                if self.cap.timeout_seconds is not None
+                else self.parent.config.timeout_seconds
+            ),
+            max_cost_usd=self.parent.config.max_cost_usd,
+        )
+
+    @property
+    def remaining_seconds(self) -> float:
+        parent_rem = self.parent.remaining_seconds
+        if self.cap.timeout_seconds is None:
+            return parent_rem
+        local_rem = max(0.0, self.cap.timeout_seconds - (time.monotonic() - self._start_time))
+        return min(parent_rem, local_rem)
+
+    def check_timeout(self) -> None:
+        self.parent.check_timeout()
+        if self.cap.timeout_seconds is not None:
+            elapsed = time.monotonic() - self._start_time
+            if elapsed >= self.cap.timeout_seconds:
+                raise TimeoutLimitError(
+                    f"Subagent timeout exceeded: {elapsed:.2f}s >= {self.cap.timeout_seconds:.2f}s"
+                )
+
+    def check_cost(self) -> None:
+        self.parent.check_cost()
+
+    def reserve_model_call(self) -> int:
+        with self._lock:
+            self.check_timeout()
+            self.check_cost()
+            if (
+                self.cap.max_model_calls is not None
+                and self._local_model_calls >= self.cap.max_model_calls
+            ):
+                raise ModelCallLimitError(
+                    f"Subagent model call cap exceeded: {self._local_model_calls} >= {self.cap.max_model_calls}"
+                )
+            # Deduct from the shared parent pool
+            parent_idx = self.parent.reserve_model_call()
+            self._local_model_calls += 1
+            return parent_idx
+
+    def reserve_tool_call(self) -> int:
+        with self._lock:
+            self.check_timeout()
+            self.check_cost()
+            if (
+                self.cap.max_tool_calls is not None
+                and self._local_tool_calls >= self.cap.max_tool_calls
+            ):
+                raise ToolCallLimitError(
+                    f"Subagent tool call cap exceeded: {self._local_tool_calls} >= {self.cap.max_tool_calls}"
+                )
+            parent_idx = self.parent.reserve_tool_call()
+            self._local_tool_calls += 1
+            return parent_idx
+
+    def record_cost(self, cost_usd: float) -> float:
+        return self.parent.record_cost(cost_usd)
+
+    def snapshot(self) -> BudgetSnapshot:
+        """Return effective remaining budget = min(local cap remaining, parent remaining)."""
+        with self._lock:
+            parent_snap = self.parent.snapshot()
+            local_model_rem = (
+                max(0, self.cap.max_model_calls - self._local_model_calls)
+                if self.cap.max_model_calls is not None
+                else parent_snap.model_calls_remaining
+            )
+            local_tool_rem = (
+                max(0, self.cap.max_tool_calls - self._local_tool_calls)
+                if self.cap.max_tool_calls is not None
+                else parent_snap.tool_calls_remaining
+            )
+            local_elapsed = time.monotonic() - self._start_time
+            local_time_rem = (
+                max(0.0, self.cap.timeout_seconds - local_elapsed)
+                if self.cap.timeout_seconds is not None
+                else parent_snap.remaining_seconds
+            )
+            return BudgetSnapshot(
+                model_calls_used=self._local_model_calls,
+                model_calls_remaining=min(parent_snap.model_calls_remaining, local_model_rem),
+                tool_calls_used=self._local_tool_calls,
+                tool_calls_remaining=min(parent_snap.tool_calls_remaining, local_tool_rem),
+                elapsed_seconds=round(local_elapsed, 4),
+                remaining_seconds=round(min(parent_snap.remaining_seconds, local_time_rem), 4),
+                cost_usd_used=parent_snap.cost_usd_used,
+                cost_usd_remaining=parent_snap.cost_usd_remaining,
+            )
+
+
+def allocate_subagent_cap(
+    shared_budget: SharedBudget,
+    *,
+    num_subagents: int,
+    reserve_model_calls: int = 2,
+    reserve_tool_calls: int = 0,
+    reserve_seconds: float = 15.0,
+) -> SubagentBudgetCap:
+    """
+    Partition remaining shared budget fairly across `num_subagents` while
+    reserving calls/time for the parent coordinator or selector.
+    """
+    if num_subagents <= 0:
+        raise ValueError("num_subagents must be positive")
+    snap = shared_budget.snapshot()
+    avail_models = max(1, snap.model_calls_remaining - reserve_model_calls)
+    avail_tools = max(0, snap.tool_calls_remaining - reserve_tool_calls)
+    avail_secs = max(5.0, snap.remaining_seconds - reserve_seconds)
+    return SubagentBudgetCap(
+        max_model_calls=max(1, avail_models // num_subagents),
+        max_tool_calls=avail_tools // num_subagents,
+        timeout_seconds=round(avail_secs, 2),
+    )
