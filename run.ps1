@@ -17,7 +17,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("test", "check-ollama", "eval", "summarize", "inspect", "help")]
+    [ValidateSet("test", "check-ollama", "eval", "summarize", "inspect", "track-d", "analyze", "help")]
     [string]$Action = "help",
 
     [string]$Agent = "s0",
@@ -111,6 +111,18 @@ try {
                 $LogPath = Join-Path $ProjectRoot "logs\s0_train_1x_traces.jsonl"
             }
             & $PythonExe (Join-Path $ProjectRoot "scripts\inspect_failures.py") $LogPath
+            exit $LASTEXITCODE
+        }
+
+        "track-d" {
+            Write-Host "Running interleaved Track D frozen evaluation on test split..." -ForegroundColor Cyan
+            & $PythonExe (Join-Path $ProjectRoot "scripts\run_track_d.py")
+            exit $LASTEXITCODE
+        }
+
+        "analyze" {
+            Write-Host "Generating Track D paired bootstrap & Pareto report..." -ForegroundColor Cyan
+            & $PythonExe (Join-Path $ProjectRoot "scripts\analyze_track_d.py")
             exit $LASTEXITCODE
         }
 

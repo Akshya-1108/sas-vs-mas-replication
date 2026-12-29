@@ -35,6 +35,8 @@ This repository implements a rigorous, budget-matched testbed on a local **Multi
 │   └── telemetry.py            # Logs tokens, KV-cache hit rate, latency, & num_contexts
 ├── scripts/                    # Evaluation, inspection, & summary CLIs
 │   ├── run_eval.py             # Run any agent on train/val/test at 1x/2x/4x
+│   ├── run_track_d.py          # Interleaved frozen Track D runner (30 locked test tasks)
+│   ├── analyze_track_d.py      # Paired bootstrap CIs, sign-flip p, Holm correction, & Pareto table
 │   ├── inspect_failures.py     # Inspect failure traces on train
 │   ├── summarize_logs.py       # Aggregate JSONL experiment logs
 │   └── check_ollama.py         # Verify local Ollama server & model availability
@@ -84,9 +86,27 @@ This repository implements a rigorous, budget-matched testbed on a local **Multi
 
 ---
 
+## Track D — Final Frozen Test Results (30 Locked `test` Tasks, Interleaved)
+
+| System | Class (Ctx) | EM (%) | Mean F1 | Calls / Tools | Peak Prompt | Cache Hit | Shadow Cost (vs SAS) | p50 / p90 Latency |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **$S_0$ Baseline (`1x`)** | `SAS(1.0)` | `26.7%` | `0.449` | `3.5` / `2.5` | `1,188` | `72.2%` | `$0.000339` (0.41×) | `5.5s` / `9.5s` |
+| **`sas_final` (`2x`)** | `SAS(1.0)` | **`46.7%`** | `0.621` | **`6.4` / `2.8`** | `2,605` | **`83.2%`** | **`$0.000833` (1.00×)** | **`12.5s` / `20.0s`** |
+| **`mas_attempts` (`2x`)** | `MAS(2.5)` | **`46.7%`** | **`0.706`** | `10.9` / `6.2` | `2,495` | `79.6%` | `$0.001474` (1.77×) | `21.7s` / `32.1s` |
+| **`mas_coord` (`2x`)** | `MAS(3.5)` | **`46.7%`** | `0.657` | `13.3` / `7.7` | `2,009` | `72.9%` | `$0.001859` (2.23×) | `42.9s` / `67.4s` |
+| **`mas_one_context` (`2x`)** | `SAS(1.0)` | `43.3%` | `0.609` | `11.3` / `5.5` | `3,143` | `66.7%` | `$0.002733` (3.28×) | `36.9s` / `59.9s` |
+
+### Key Paired Bootstrap Findings (Full report in `logs/track_d_report.md`)
+- **`sas_final (2x) − s0 (1x)`:** **+20.00 pts EM** (`95% CI [+6.67, +36.67]`), **+17.26 pts F1** (`95% CI [+2.32, +32.85]`) — huge out-of-sample SAS optimization gain with zero overfitting.
+- **`mas_attempts (2x) − sas_final (2x)`:** **+0.00 pts EM** (`p = 1.00`), **+8.44 pts F1** (`95% CI [+0.04, +18.92]`, Holm `p = 0.49`, not significant) at **1.77× cost** and **1.74× median latency**.
+- **`mas_coord (2x) − sas_final (2x)`:** **+0.00 pts EM** (`p = 1.00`), **+3.61 pts F1** (`95% CI [-5.70, +14.19]`, Holm `p = 1.00`, not significant) at **2.23× cost** and **3.43× median latency**.
+- **Architecture Decision (Task D5):** Default to **`sas_final`** — it ties every MAS on Exact Match (`46.7%`), achieves **`83.2%` KV cache reuse**, and is **1.8×–2.2× cheaper** and **1.7×–3.4× faster**.
+
+---
+
 ## Roadmap & Progress
 
 - [x] **Track A — Shared Foundation & Evaluation Harness:** Disjoint HotpotQA splits (`15 train / 15 val / 30 test`), BM25S tools, shared budget referee, telemetry (`SAS(1)` vs `MAS(2+)` classification), programmatic grader, and $S_0$ baseline.
 - [x] **Track B — Optimizing Single-Agent Systems (SAS):** Failure trace analysis → Guardrails (`sas_b2`) → In-context constraint verification (`sas_b3`) → Continuation loop (`sas_b4`) → Evidence notebook & compaction (`sas_final`: **3× EM** on unseen `val` at `84.8%` KV-cache hit rate).
 - [x] **Track C — Multi-Agent Systems (MAS):** Shared MAS budget pool (`SubagentBudgetCap`), Independent-Attempts MAS + Evidence Selector (`mas_attempts`), Communicating Coordinator–Worker MAS (`mas_coord`), and mechanical Single-Context Conversion (`mas_one_context`).
-- [ ] **Track D — Controlled Final Evaluation:** Frozen head-to-head comparison on the 30 locked `test` tasks with paired differences, latency, and token/cache efficiency analysis.
+- [x] **Track D — Controlled Final Evaluation:** Frozen interleaved evaluation on all 30 locked `test` tasks (150 runs), paired bootstrap 95% CIs, Holm-adjusted sign-flip tests, and cost/latency Pareto analysis.
